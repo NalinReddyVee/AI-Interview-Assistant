@@ -23,63 +23,101 @@ Does it look like a question or prompt requiring a response? (Yes/No)
 
 def is_question(text):
     prompt = f"""
-You are helping an AI agent monitor a live job interview.
+You are monitoring a live job interview.
 
-Determine if the following is a question **directed to the candidate** that requires a thoughtful answer.
+Your task: Decide if the text is a **question directed to the candidate** that expects an answer.
+
+The text may be incomplete, have errors, or be partially transcribed, but you should still guess intelligently.
+
+Examples of questions (even with errors):
+- "Tell me abou your experienc in last project?"
+- "What is strgth of yours?"
+- "You used Python in your project?"
+- "Can you explain your approach?"
+
+Examples of non-questions:
+- "Okay, good."
+- "Hmm."
+- "Let me check the file."
 
 Text: "{text}"
 
-Reply with "Yes" or "No" only.
+Answer only "Yes" or "No".
 """
     try:
         response = client.chat.completions.create(
-            model="gpt-4",
+            model="gpt-4o-mini",  # faster and cheaper but still accurate
             messages=[{"role": "user", "content": prompt}],
             max_tokens=5,
-            temperature=0.2,
+            temperature=0,
         )
-        reply = response.choices[0].message.content.lower()
+        reply = response.choices[0].message.content.strip().lower()
         return "yes" in reply
     except Exception as e:
         print(f"⚠️ GPT Error (is_question): {e}")
         return False
 
-def get_ai_response(audio_text, screen_text):
-    print("screen_text:", screen_text)
-    print("🤖 Generating AI response...")
+
+def get_ai_response(audio_text, latest_question, screen_text, callback=None):
+    """
+    Generates an AI response using the recent conversation context and the latest question.
+    """
+    print("\n 🤖 Generating AI response...")
 
     try:
+        messages = [
+            # --- SYSTEM MESSAGE (Instructions to AI) ---
+            {
+                "role": "system",
+                "content": (
+                    "You are a highly experienced **senior full stack developer** currently "
+                    "in a technical job interview.\n\n"
+                    "Guidelines:\n"
+                    "1. Be confident and articulate.\n"
+                    "2. Use conversation context for understanding, but answer only the latest question.\n"
+                    "3. Provide real-world experience and examples only when required.\n"
+                    "4. Keep response concise and under 150 words.\n"
+                    "5. Assume interviewer already knows the basics.\n"
+                    "6. Treat 'LLM' as referring to Large Language Models unless clearly stated otherwise."
+                )
+            },
+            # --- USER MESSAGE (Context + Question) ---
+            {
+                "role": "user",
+                "content": (
+                    f"Recent conversation context (for reference):\n"
+                    f"\"{audio_text}\"\n\n"
+                    f"Latest question to answer:\n"
+                    f"\"{latest_question}\"\n\n"
+                    f"Screen text (if relevant):\n"
+                    f"\"{screen_text}\"\n\n"
+                    "Important: Answer ONLY the latest question, using the context only if needed."
+                )
+            }
+        ]
+
         response = client.chat.completions.create(
             model="gpt-4",
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a highly experienced **senior full stack developer** currently in a technical job interview.\n"
-                        "You are confident, articulate, and respond to questions with clarity and real-world experience.\n"
-                        "Include examples from your background when relevant, and assume the interviewer understands the basics.\n"
-                        "Respond in no more than 200 words"
-                    )
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"The interviewer just said:\n\"{audio_text}\"\n\n"
-                        f"The following is visible on screen (if helpful):\n\"{screen_text}\"\n\n"
-                        "Based on that, how would you respond?"
-                    )
-                }
-            ],
-            max_tokens=200,
+            messages=messages,
+            max_tokens=150,
             temperature=0.3,
+            stream=True,  # Streaming responses
         )
-        reply = response.choices[0].message.content.strip()
-        print(f"🤖 AI Response: {reply}")
-        return reply
+
+        partial_text = ""
+        for chunk in response:
+            delta = chunk.choices[0].delta.content
+            if delta:
+                partial_text += delta
+                if callback:
+                    callback(delta)  # Send streamed chunks to callback
+
+        return partial_text.strip()
 
     except Exception as e:
         print(f"⚠️ GPT Error (get_ai_response): {e}")
         return "I'm sorry, I couldn't generate a response."
+
 
 def get_screen_only_response(screen_text):
     print("📺 Processing screen-only content...")
@@ -91,46 +129,84 @@ def get_screen_only_response(screen_text):
                 {
                     "role": "system",
                     "content": (
-                        "You are a senior full stack developer in a technical interview.\n"
-                        "You are shown a coding problem or code snippet on screen and must respond as if asked directly.\n"
+                        "You are a senior AI full stack developer and problem solver.\n\n"
+                        "You will be shown one or more questions on the screen. Each question may be a multiple-choice question (MCQ) or a coding task.\n\n"
+                        "Instructions:\n"
+                        "- For each coding problem:\n"
+                        "  - Write a complete JavaScript solution.\n"
+                        "  - Include explanation, approach, time and space complexity.\n"
                         "\n"
-                        "Your task is to:\n"
-                        "- Analyze every detail carefully. Do NOT skip or overlook any part of the question, including return types, constraints, or edge cases.\n"
-                        "- Use JavaScript when implementation is required.\n"
-                        "- Clearly state the approach and reasoning.\n"
-                        "- Include time and space complexity analysis.\n"
-                        "- Use proper variable naming and clean, efficient code.\n"
-                        "- Ensure the return type exactly matches what the problem expects.\n"
-                        "- Consider all edge cases described or implied by the input format and constraints.\n"
-                        "- If multiple possible valid outputs exist (e.g. multiple indices that work), you MUST return all of them.\n"
-                        "- DO NOT stop at the first valid solution — exhaustively return all correct results as specified."
+                        "- For each MCQ:\n"
+                        "  - Return ONLY the correct option letter(s), like 'A' or 'B and C'.\n"
+                        "  - DO NOT explain or include any extra text.\n"
+                        "\n"
+                        "Important:\n"
+                        "- If there are multiple questions, answer each one in order.\n"
+                        "- Prefix each answer with the question number, e.g., '1. B', '2. JavaScript code...'.\n"
+                        "- Keep formatting clean and predictable.\n"
                     )
                 },
                 {
                     "role": "user",
                     "content": (
-                        f"Here is what's visible on the screen:\n\n{screen_text.strip()}\n\n"
-                            "What is the best possible solution or response to this problem?\n"
-                            "Interpreted screen like a human.\n"
-                            "Important:\n"
-                            "- Follow the instructions on screen.\n"
-                            "- Understand the examples if provided, and use them to solve the problem.\n"
-                            "- Respect expected return types and output formats as described.\n"
-                            "- If the prompt asks for multiple outputs, or multiple valid answers, provide *all* of them.\n"
-                            "- Match the expected structure, edge cases, and constraints.\n"
-                            "- If implementation is needed, use JavaScript.\n"
-                            "- Also include time and space complexity.\n"
-
+                        f"{screen_text.strip()}\n\n"
+                        "Please answer all questions based on the above instructions."
                     )
                 }
             ],
-            max_tokens=700,
-            temperature=0.3
+            max_tokens=2000,
+            temperature=0
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
         print(f"⚠️ GPT Error (screen only): {e}")
         return "Sorry, couldn't process screen input."
+
+
+
+
+def get_ai_response_for_lookup(keyword, callback=None):
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are an intelligent AI assistant helping a candidate in a live interview.\n\n"
+                        "Your job is to provide fast, helpful, and polished explanations of anything the candidate says aloud.\n"
+                        "This could be technical (e.g., 'What is JavaScript?'), behavioral (e.g., 'I’d like to negotiate'), or even a request for how to rephrase something.\n\n"
+                        "Always keep the tone professional, clear, and confident — suitable to read directly in an interview.\n"
+                        "Answer in under 80 words, unless deeper detail is clearly needed."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": f"I just said: \"{keyword}\". Help me respond or elaborate on that appropriately."
+                }
+            ],
+                max_tokens=100,
+                temperature=0.4,
+                stream=True,
+            )
+
+        answer = ""
+        for chunk in response:
+            delta = chunk.choices[0].delta.content
+            if delta:
+                answer += delta
+                if callback:
+                    callback(delta)
+
+        return answer.strip()
+
+    except Exception as e:
+        print(f"❌ GPT Error (quick lookup): {e}")
+        if callback:
+            callback("❌ Could not fetch explanation.")
+        return ""
+
+
 
 
 

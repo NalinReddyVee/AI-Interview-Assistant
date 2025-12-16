@@ -33,12 +33,12 @@ def process_audio_queue(callback):
             continue
         try:
             text = r.recognize_google(audio)
-            print(f"🗣️ Transcribed: {text}")
+            print(f"\n 🗣️ Transcribed: {text}")
             callback(text)
         except sr.UnknownValueError:
-            print("🤐 Could not understand audio.")
+            print("\n 🤐 Could not understand audio.")
         except Exception as e:
-            print(f"⚠️ Transcriber error: {e}")
+            print(f"\n ⚠️ Transcriber error: {e}")
 
 def start_continuous_listening(callback):
     device_index = find_vb_audio_device()

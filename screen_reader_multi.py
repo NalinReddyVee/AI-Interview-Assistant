@@ -7,8 +7,8 @@ from config import TARGET_MONITOR
 
 def capture_screen_text(monitor_number=TARGET_MONITOR):
     with mss.mss() as sct:
-        for i, monitor in enumerate(sct.monitors):
-            print(f"Monitor {i}: {monitor}")
+        # for i, monitor in enumerate(sct.monitors):
+        #     print(f"Monitor {i}: {monitor}")
 
         monitor = sct.monitors[monitor_number]
         screenshot = sct.grab(monitor)
