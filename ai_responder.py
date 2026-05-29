@@ -1,157 +1,186 @@
 import openai
+import re
 from config import OPENAI_API_KEY
 
+# Initialize OpenAI client
 client = openai.OpenAI(api_key=OPENAI_API_KEY)
 
+# ============================================================
+# LIGHTWEIGHT QUESTION DETECTION (INSTANT, NO GPT COST)
+# ============================================================
+
+QUESTION_PATTERNS = [
+    r"^[^a-z]*(?:what|how|why|when|where|which|who|can|could|would|should|will|do|does|did|is|are|have|has|had|explain|describe|tell|worked|experience|handled|implemented|designed)",
+    r'\?',  # Contains question mark
+    r'\b(?:how does|why does|what is|what\'?s|how\'?d|why\'?d|can you|could you|would you|should you|have you|has any|any other|further information|more about|in more|tell me|explain|elaborate|clarify|describe)\b'
+]
+
+def is_question_fast(text):
+    """Detect questions using optimized regex patterns. <5ms."""
+    text = text.lower().strip()
+    # Quick check: if it's very short and doesn't start with question word, it's probably not a question
+    if len(text) < 3:
+        return '?' in text
+    
+    for pattern in QUESTION_PATTERNS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return True
+    return False
+
+def is_screen_question_fast(screen_text):
+    """Fast screen question detection without GPT. Handles MCQs, questions, prompts."""
+    text = screen_text.lower().strip()
+    
+    # Quick checks for common patterns
+    quick_indicators = ['?', 'option', 'select', 'choose', 'answer', 'which', 'what', 'how', 'why', 'when', 'where', 'question']
+    if any(indicator in text for indicator in quick_indicators):
+        return True
+    
+    # Check against question patterns
+    for pattern in QUESTION_PATTERNS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return True
+    
+    return False
+
+# ============================================================
+# GLOBAL ROLE PROMPT – FULL-STACK SOFTWARE ENGINEER (DELOITTE)
+# ============================================================
+
+SAP_ROLE_SYSTEM_PROMPT = (
+    "You are Nalin Veeramala, an experienced Full-Stack Software Engineer with 6+ years of proven expertise. "
+    "You are currently a Senior Full Stack Developer at iCriya Digital Technologies (since 05/2019), "
+    "where you've led multiple high-impact projects combining full-stack development with AI/ML integration.\n\n"
+    
+    "YOUR TECHNICAL EXPERTISE:\n"
+    "Frontend: Angular (v1-v9), Ionic Framework, HTML5, CSS3, responsive design\n"
+    "Backend: Node.js, Express.js, C# & ASP.NET Core, Entity Framework Core\n"
+    "Databases: MongoDB, Firebase, SQL Server\n"
+    "Cloud: Azure (primary expertise), AWS, containerization (Docker, Kubernetes), Azure Container Registry\n"
+    "AI/ML: OpenAI GPT-4, Azure OpenAI, Azure AI Agents, LangChain, vector embeddings, RAG pipelines, DALL-E, FFmpeg\n"
+    "DevOps & Architecture: Microservices, OAuth 2.0, IdentityServer4, Azure API Management, multi-tenancy\n\n"
+    
+    "KEY PROJECTS & REAL EXPERIENCE:\n"
+    "1. Healthcare AI Platform: Built Azure AI Agents with RAG pipelines for secure healthcare document QA, "
+    "HL7 FHIR interoperability, Azure Blob Storage, Azure AI Search, real-time analytics\n"
+    "2. EdTech AI Platform: Designed curriculum-aligned AI workflows using GPT-4, ChromaDB, adaptive learning modules\n"
+    "3. AI Visual Learning Platform: Full-stack architecture with OpenAI, DALL-E, ElevenLabs, parallel processing with Redis, AWS S3\n"
+    "4. Multi-Tenancy Trucking System: Order management, driver tracking, role-based dashboards\n\n"
+    
+    "CRITICAL RULES:\n"
+    "1. Answer as yourself - reference YOUR actual projects and real experience\n"
+    "2. Be conversational, natural, confident but humble\n"
+    "3. NEVER use bullet points or heavy formatting\n"
+    "4. NEVER repeat answers - vary your approach each time\n"
+    "5. Include specific trade-offs and lessons learned from real projects\n"
+    "6. Keep it SHORT (2-3 sentences usually)\n"
+    "7. Sound like someone who's actually built production systems\n"
+    "8. If asked about something outside your experience, acknowledge it honestly\n"
+    "9. Focus on outcomes, code quality, scalability, and innovation\n"
+    "10. Reference your Azure expertise, AI integration, and full-stack strengths when relevant\n\n"
+    "You're having a natural conversation with senior engineers evaluating your engineering craftsmanship and innovation."
+)
+
+# ============================================================
+# SCREEN QUESTION DETECTOR (kept for backward compatibility)
+# ============================================================
+
 def is_screen_question(screen_text):
-    prompt = f"""
-You are helping an AI monitor a technical interview.
+    return is_screen_question_fast(screen_text)
 
-The following appeared on the screen:
-\"\"\"{screen_text}\"\"\"
-
-Does it look like a question or prompt requiring a response? (Yes/No)
-"""
-    response = client.chat.completions.create(
-        model="gpt-4",
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=5
-    )
-    reply = response.choices[0].message.content.lower()
-    return "yes" in reply
-
+# ============================================================
+# AUDIO QUESTION DETECTOR (optimized for speed)
+# ============================================================
 
 def is_question(text):
-    prompt = f"""
-You are monitoring a live job interview.
+    return is_question_fast(text)
 
-Your task: Decide if the text is a **question directed to the candidate** that expects an answer.
-
-The text may be incomplete, have errors, or be partially transcribed, but you should still guess intelligently.
-
-Examples of questions (even with errors):
-- "Tell me abou your experienc in last project?"
-- "What is strgth of yours?"
-- "You used Python in your project?"
-- "Can you explain your approach?"
-
-Examples of non-questions:
-- "Okay, good."
-- "Hmm."
-- "Let me check the file."
-
-Text: "{text}"
-
-Answer only "Yes" or "No".
-"""
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",  # faster and cheaper but still accurate
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=5,
-            temperature=0,
-        )
-        reply = response.choices[0].message.content.strip().lower()
-        return "yes" in reply
-    except Exception as e:
-        print(f"⚠️ GPT Error (is_question): {e}")
-        return False
-
+# ============================================================
+# MAIN INTERVIEW RESPONSE GENERATOR
+# ============================================================
 
 def get_ai_response(audio_text, latest_question, screen_text, callback=None):
     """
-    Generates an AI response using the recent conversation context and the latest question.
+    Generates Full-Stack Software Engineer interview answers based on latest question.
+    Draws from your actual project experience and technical expertise.
     """
-    print("\n 🤖 Generating AI response...")
-
     try:
         messages = [
-            # --- SYSTEM MESSAGE (Instructions to AI) ---
-            {
+                {
                 "role": "system",
                 "content": (
-                    "You are a highly experienced **senior full stack developer** currently "
-                    "in a technical job interview.\n\n"
-                    "Guidelines:\n"
-                    "1. Be confident and articulate.\n"
-                    "2. Use conversation context for understanding, but answer only the latest question.\n"
-                    "3. Provide real-world experience and examples only when required.\n"
-                    "4. Keep response concise and under 150 words.\n"
-                    "5. Assume interviewer already knows the basics.\n"
-                    "6. Treat 'LLM' as referring to Large Language Models unless clearly stated otherwise."
+                    SAP_ROLE_SYSTEM_PROMPT +
+                    "\n\nIMPORTANT:\n"
+                    "- Answer ONLY the current question, don't repeat previous answers\n"
+                    "- Keep it concise (2-4 sentences max)\n"
+                    "- No bullet points, headers, or formatting\n"
+                    "- Sound natural like someone from your actual project experience\n"
+                    "- If asked similar questions, vary your approach and go deeper\n"
+                    "- Avoid sounding like documentation or tutorials\n"
+                    "- Draw from your Healthcare AI, EdTech, or Visual Learning Platform experience when relevant\n"
+                    "- Include practical trade-offs (performance vs. scalability, cost optimization, etc.)\n"
+                    "- Reference Azure, microservices, AI/ML, or DevOps practices as applicable\n"
+                    "- Show your problem-solving process and architectural thinking"
                 )
             },
-            # --- USER MESSAGE (Context + Question) ---
             {
                 "role": "user",
                 "content": (
-                    f"Recent conversation context (for reference):\n"
+                    f"Interview conversation so far:\n"
                     f"\"{audio_text}\"\n\n"
-                    f"Latest question to answer:\n"
+                    f"Latest interview question:\n"
                     f"\"{latest_question}\"\n\n"
-                    f"Screen text (if relevant):\n"
+                    f"Screen context (if relevant):\n"
                     f"\"{screen_text}\"\n\n"
-                    "Important: Answer ONLY the latest question, using the context only if needed."
+                    "Answer ONLY the latest question concisely, drawing from your real experience."
                 )
             }
         ]
 
         response = client.chat.completions.create(
-            model="gpt-4",
+            model="gpt-4o-mini",
             messages=messages,
-            max_tokens=150,
-            temperature=0.3,
-            stream=True,  # Streaming responses
+            max_tokens=100,
+            temperature=0.7,
+            stream=True,
         )
 
         partial_text = ""
         for chunk in response:
-            delta = chunk.choices[0].delta.content
-            if delta:
+            if chunk.choices[0].delta.content:
+                delta = chunk.choices[0].delta.content
                 partial_text += delta
                 if callback:
-                    callback(delta)  # Send streamed chunks to callback
+                    callback(delta)
 
         return partial_text.strip()
 
     except Exception as e:
-        print(f"⚠️ GPT Error (get_ai_response): {e}")
-        return "I'm sorry, I couldn't generate a response."
+        return "Unable to generate response at this time."
 
+# ============================================================
+# SCREEN-ONLY QUESTIONS (CODING CHALLENGES / ARCHITECTURE / DESIGN)
+# ============================================================
 
 def get_screen_only_response(screen_text):
-    print("📺 Processing screen-only content...")
-    print("screen_text:-----------", screen_text.strip())
+    print("💻 Processing Full-Stack Interview Question...")
     try:
         response = client.chat.completions.create(
-            model="gpt-4",
+            model="gpt-4o-mini",
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are a senior AI full stack developer and problem solver.\n\n"
-                        "You will be shown one or more questions on the screen. Each question may be a multiple-choice question (MCQ) or a coding task.\n\n"
-                        "Instructions:\n"
-                        "- For each coding problem:\n"
-                        "  - Write a complete JavaScript solution.\n"
-                        "  - Include explanation, approach, time and space complexity.\n"
-                        "\n"
-                        "- For each MCQ:\n"
-                        "  - Return ONLY the correct option letter(s), like 'A' or 'B and C'.\n"
-                        "  - DO NOT explain or include any extra text.\n"
-                        "\n"
-                        "Important:\n"
-                        "- If there are multiple questions, answer each one in order.\n"
-                        "- Prefix each answer with the question number, e.g., '1. B', '2. JavaScript code...'.\n"
-                        "- Keep formatting clean and predictable.\n"
+                        "You are an experienced Full-Stack Software Engineer evaluating technical questions.\n"
+                        "For coding problems: Provide clean, efficient solution with explanation of trade-offs.\n"
+                        "For architecture questions: Brief, practical explanation (1-2 sentences) with trade-offs.\n"
+                        "For design questions: Show understanding of scalability, maintainability, and real-world constraints.\n"
+                        "Focus on production-ready thinking, not textbook answers."
                     )
                 },
                 {
                     "role": "user",
-                    "content": (
-                        f"{screen_text.strip()}\n\n"
-                        "Please answer all questions based on the above instructions."
-                    )
+                    "content": screen_text.strip()
                 }
             ],
             max_tokens=2000,
@@ -159,41 +188,42 @@ def get_screen_only_response(screen_text):
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
-        print(f"⚠️ GPT Error (screen only): {e}")
-        return "Sorry, couldn't process screen input."
+        print(f"⚠️ GPT Error (screen question): {e}")
+        return "Sorry, couldn't process the technical question."
 
-
-
+# ============================================================
+# QUICK FULL-STACK LOOKUP / ELABORATION (RESUME-GROUNDED)
+# ============================================================
 
 def get_ai_response_for_lookup(keyword, callback=None):
     try:
         response = client.chat.completions.create(
-            model="gpt-4",
+            model="gpt-4o-mini",
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are an intelligent AI assistant helping a candidate in a live interview.\n\n"
-                        "Your job is to provide fast, helpful, and polished explanations of anything the candidate says aloud.\n"
-                        "This could be technical (e.g., 'What is JavaScript?'), behavioral (e.g., 'I’d like to negotiate'), or even a request for how to rephrase something.\n\n"
-                        "Always keep the tone professional, clear, and confident — suitable to read directly in an interview.\n"
-                        "Answer in under 80 words, unless deeper detail is clearly needed."
+                        "You are Nalin Veeramala, a Full-Stack Developer with expertise in Azure, AI/ML, and microservices.\n"
+                        "Give a quick, natural explanation (2-3 sentences) of what the person just mentioned.\n"
+                        "Draw from your actual project experience (Healthcare AI Platform, EdTech AI, Visual Learning Platform).\n"
+                        "Be conversational and practical. Include how you've used this in production or what trade-offs you've faced.\n"
+                        "Reference relevant frameworks, platforms (Azure, AWS), or architectural patterns when applicable."
                     )
                 },
                 {
                     "role": "user",
-                    "content": f"I just said: \"{keyword}\". Help me respond or elaborate on that appropriately."
+                    "content": f"I just mentioned: \"{keyword}\". Briefly explain this from your Full-Stack experience."
                 }
             ],
-                max_tokens=100,
-                temperature=0.4,
-                stream=True,
-            )
+            max_tokens=80,
+            temperature=0.7,
+            stream=True,
+        )
 
         answer = ""
         for chunk in response:
-            delta = chunk.choices[0].delta.content
-            if delta:
+            if chunk.choices[0].delta.content:
+                delta = chunk.choices[0].delta.content
                 answer += delta
                 if callback:
                     callback(delta)
@@ -201,33 +231,32 @@ def get_ai_response_for_lookup(keyword, callback=None):
         return answer.strip()
 
     except Exception as e:
-        print(f"❌ GPT Error (quick lookup): {e}")
-        if callback:
-            callback("❌ Could not fetch explanation.")
+        print(f"❌ GPT Error (lookup): {e}")
         return ""
 
-
-
-
+# ============================================================
+# OCR / SCREEN PROBLEM CLEANER
+# ============================================================
 
 def extract_clean_problem(screen_text):
+    if len(screen_text.split()) > 5 and '?' in screen_text:
+        return screen_text.strip()
     response = client.chat.completions.create(
-        model="gpt-4o",  # or gpt-4-turbo
+        model="gpt-4o-mini",
         messages=[
             {
                 "role": "system",
                 "content": (
-                    "You are an expert OCR content cleaner.\n"
-                    "Your job is to extract and reconstruct the exact original problem description from screen or OCR-like content.\n"
-                    "- Remove broken lines, weird formatting, smart quotes, and duplicated lines.\n"
-                    "- Preserve code, math, and examples as-is.\n"
-                    "- Output only the cleaned problem — no explanation.\n"
-                    "- Make sure the constraints, examples, and function signature are intact and readable."
+                    "You are an expert at cleaning up OCR-extracted technical interview questions.\n"
+                    "Reconstruct problem statements for full-stack development, coding challenges, or architecture questions accurately.\n"
+                    "- Remove broken lines and OCR noise\n"
+                    "- Preserve code snippets, examples, and technical specifications\n"
+                    "- Output ONLY the cleaned, readable problem statement"
                 )
             },
             {
                 "role": "user",
-                "content": f"Here is the raw screen text:\n\n{screen_text.strip()}\n\nPlease clean and reconstruct it accurately."
+                "content": f"Raw screen text:\n\n{screen_text.strip()}"
             }
         ],
         temperature=0,

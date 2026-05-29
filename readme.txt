@@ -171,3 +171,6 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 4. Install dependencies, pip install -r requirements.txt
 5. pip freeze > requirements.txt (If no requirements file found)
 6. Deactivate when done. Run command deactivate
+
+
+pyinstaller --onefile --console --name AIInterviewAssistant --add-data "config.py:." --hidden-import openai --hidden-import keyboard --hidden-import PIL --hidden-import mss --hidden-import cv2 --hidden-import whisper --hidden-import speech_recognition --hidden-import pyttsx3 --hidden-import pyaudio --hidden-import numpy main.py

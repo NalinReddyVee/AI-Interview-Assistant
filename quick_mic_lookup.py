@@ -1,31 +1,48 @@
 import speech_recognition as sr
+import threading
 from ai_responder import get_ai_response_for_lookup
 
 
 def quick_voice_lookup():
-    # for i, mic_name in enumerate(sr.Microphone.list_microphone_names()):
-    #     print(f"{i}: {mic_name}")
-    recognizer = sr.Recognizer()
-    with sr.Microphone(device_index=3) as source:
-        print("\n🎤 Speak your lookup phrase now (you have ~5s)...")
+    """
+    Quick lookup using user's microphone.
+    Press Left Ctrl -> listen for ~3 seconds -> transcribe -> get answer
+    """
+    def run_lookup():
+        recognizer = sr.Recognizer()
+        recognizer.energy_threshold = 400  # More sensitive for close microphone
+        
         try:
-            audio = recognizer.listen(source, timeout=6, phrase_time_limit=5)
-            keyword = recognizer.recognize_google(audio).strip()
-            if not keyword:
-                print("\n⚠️ Didn't catch anything.")
-                return
+            with sr.Microphone() as source:
+                print("\n🎤 Listening (3 sec)...")
+                # Listen for up to 3 seconds
+                audio = recognizer.listen(source, timeout=3.5, phrase_time_limit=3)
+                
+                # Transcribe
+                print("⏳ Transcribing...")
+                try:
+                    keyword = recognizer.recognize_google(audio).strip()
+                except sr.UnknownValueError:
+                    print("❌ Didn't catch that. Try again.")
+                    return
+                
+                if not keyword:
+                    return
 
-            print(f"\n🗣️ You said: {keyword}")
-            print("\n🔍 Fetching quick explanation...")
+                print(f"🎯 {keyword}")
+                print("📚 ")
 
-            def callback(streamed_text):
-                print(streamed_text, end="", flush=True)
+                def callback(streamed_text):
+                    print(streamed_text, end="", flush=True)
 
-            get_ai_response_for_lookup(keyword, callback)
+                get_ai_response_for_lookup(keyword, callback)
+                print("\n")
 
         except sr.WaitTimeoutError:
-            print("⚠️ No speech detected. Try again.")
-        except sr.UnknownValueError:
-            print("⚠️ Could not understand audio.")
+            pass  # Silently skip if no audio
         except Exception as e:
-            print(f"⚠️ Error: {e}")
+            pass  # Silently skip on error
+    
+    # Run in background thread to not block main
+    thread = threading.Thread(target=run_lookup, daemon=True)
+    thread.start()
